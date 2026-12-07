@@ -1,0 +1,23 @@
+# Runtime data stays outside the repository by default.
+.ai-relay/
+inbox/
+RESUME.md
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.log
+.env
+.env.*
+config.json
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+dist/
+*.backup-*/
+.ai-relay-backups/
+.ai-relay-install-*/

@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI Relay · 项目接力"
+  short_description: "Export AI progress as Markdown and resume from a shared ledger"
+  default_prompt: "Use $ai-relay to export this chat's progress as a Markdown file, including the current stopping point and the first concrete next action."
