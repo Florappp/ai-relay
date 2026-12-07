@@ -96,8 +96,10 @@ class RelayTestCase(unittest.TestCase):
 
     def test_environment_home_and_init_are_isolated_and_idempotent(self):
         config = self.cli("config")
-        serialized = json.dumps(config)
-        self.assertIn(str(self.home), serialized)
+        # Windows may expand an 8.3 temporary-directory alias while resolving
+        # the configured home. Compare filesystem paths after JSON decoding.
+        self.assertEqual(Path(config["home"]).resolve(), self.home.resolve())
+        self.assertEqual(Path(config["inbox"]).resolve(), (self.home / "inbox").resolve())
         first = self.init()
         second = self.init()
         self.assertEqual(first["task_count"], 0)
@@ -131,22 +133,32 @@ class RelayTestCase(unittest.TestCase):
         self.init()
         text = "# 进度\n\n已保存草稿，尚未验收。\n"
         source = self.root / "source.md"
-        source.write_text(text, encoding="utf-8")
         command = ("export", "--input", str(source), "--app", "../../App A",
                    "--session", "../Draft/Chat")
-        first = self.cli(*command, script=FILES)
-        second = self.cli(*command, script=FILES)
-        self.assertNotEqual(first["file"], second["file"])
-        for result in (first, second):
-            output = Path(result["file"])
-            self.assertEqual(output.parent.resolve(), (self.home / "inbox").resolve())
-            self.assertEqual(output.read_bytes(), source.read_bytes())
-            self.assertFalse(result["ledger_imported"])
-            self.assertEqual(result["status"], "pending_import")
+        expected_contents = []
+        exported_paths = []
+        # Write fixtures as bytes so the operating system cannot translate LF
+        # to CRLF before the helper sees them. Both forms must stay unchanged.
+        for content in (text, text.replace("\n", "\r\n")):
+            with self.subTest(newline="CRLF" if "\r" in content else "LF"):
+                data = content.encode("utf-8")
+                source.write_bytes(data)
+                first = self.cli(*command, script=FILES)
+                second = self.cli(*command, script=FILES)
+                self.assertNotEqual(first["file"], second["file"])
+                for result in (first, second):
+                    output = Path(result["file"])
+                    exported_paths.append(output)
+                    self.assertEqual(output.parent.resolve(), (self.home / "inbox").resolve())
+                    self.assertEqual(output.read_bytes(), data)
+                    self.assertFalse(result["ledger_imported"])
+                    self.assertEqual(result["status"], "pending_import")
+                    expected_contents.append(content)
+        self.assertEqual(len(set(exported_paths)), 4)
         self.assertEqual(self.show()["report_count"], 0)
         listing = self.cli("list", "--include-content", script=FILES)
-        self.assertEqual(listing["summary"]["readable"], 2)
-        self.assertEqual([item["content"] for item in listing["files"]], [text, text])
+        self.assertEqual(listing["summary"]["readable"], 4)
+        self.assertCountEqual([item["content"] for item in listing["files"]], expected_contents)
 
     def test_export_custom_directory_is_not_ledger_delivery(self):
         source = self.root / "source.md"
@@ -168,7 +180,7 @@ class RelayTestCase(unittest.TestCase):
     def test_inbox_filters_non_reports_and_reports_bad_encoding(self):
         self.init()
         inbox = self.home / "inbox"
-        (inbox / "good.md").write_text("# Good\n", encoding="utf-8")
+        (inbox / "good.md").write_bytes(b"# Good\n")
         (inbox / "bad.md").write_bytes(b"\xff\xfeinvalid")
         (inbox / "ignore.txt").write_text("Not a report", encoding="utf-8")
         (inbox / "nested.md").mkdir()
